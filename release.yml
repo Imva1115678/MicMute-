@@ -1,0 +1,57 @@
+name: Release MicMute
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Version
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '1.0.0' }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a tag like v1.0.0' }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - run: dotnet restore src/MicMute/MicMute.csproj
+      - run: dotnet build src/MicMute/MicMute.csproj -c Release --no-restore -warnaserror
+      - name: Tests
+        run: dotnet run --project tests/MicMute.Tests -c Release -- --ci
+      - name: Publish self-contained
+        run: dotnet publish src/MicMute/MicMute.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ env.VERSION }} -p:RepositoryUrl=https://github.com/${{ github.repository }} -o artifacts/publish
+      - name: Archive
+        shell: pwsh
+        run: |
+          Copy-Item artifacts/publish/MicMute.exe artifacts/MicMute.exe
+          Copy-Item README.md artifacts/publish/README.md
+          Compress-Archive artifacts/publish/* artifacts/MicMute-Portable.zip
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Installer
+        shell: pwsh
+        run: |
+          $compiler = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $compiler) { throw 'Inno Setup compiler not found' }
+          & $compiler.FullName /DAppVersion=${{ env.VERSION }} installer/MicMute.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MicMute-windows-x64
+          path: |
+            artifacts/MicMute.exe
+            artifacts/MicMute-Portable.zip
+            artifacts/MicMute-Setup.exe
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/MicMute.exe
+            artifacts/MicMute-Portable.zip
+            artifacts/MicMute-Setup.exe
