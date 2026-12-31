@@ -29,7 +29,10 @@ public sealed class DesktopService : IDisposable
     }
     private void Update()
     {
-        tray.Text="MicMute — " + vm.Status; tray.Icon=vm.Audio.Muted && vm.Audio.Available ? off : on;
+        var text="MicMute — "+vm.Status;
+        if(tray.Text==text)return;
+        tray.Text=text;
+        tray.Icon=vm.Audio.Muted && vm.Audio.Available ? off : on;
         toggle.Enabled=vm.Audio.Available; toggle.Text=vm.Audio.Muted ? "Включить микрофон" : "Выключить микрофон";
     }
     public void Notify(string text) { tray.ShowBalloonTip(2200,"MicMute",text,Forms.ToolTipIcon.None); }

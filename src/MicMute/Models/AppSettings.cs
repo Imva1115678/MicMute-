@@ -1,12 +1,14 @@
 namespace MicMute.Models;
 
-public sealed class AppSettings
+public sealed partial class AppSettings
 {
+    internal AppSettings SoundSnapshot() => (AppSettings)MemberwiseClone();
     public string Theme { get; set; } = "Black";
     public string Accent { get; set; } = "#45D99A";
     public double Opacity { get; set; } = 0.94;
     public double UiScale { get; set; } = 1;
     public bool Animations { get; set; } = true;
+    public bool FollowWindowsDefault { get; set; } = true;
     public string DeviceId { get; set; } = "";
     public bool AutoSync { get; set; } = true;
     public bool HotkeyEnabled { get; set; } = true;

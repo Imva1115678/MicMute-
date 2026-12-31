@@ -11,9 +11,29 @@ public sealed partial class MainWindow
 {
     private void Appearance()
     {
-        Heading("Оформление","Шесть характеров. Один привычный интерфейс.");
-        var c=Card("Тема и цвет"); Choice(c,"Тема",ThemeService.Themes,vm.Settings.Theme,v=>vm.Settings.Theme=v);
-        Choice(c,"Акцент",new[]{"#45D99A","#68A8FF","#C69CFF","#FF6875","#E9C46A"},vm.Settings.Accent,v=>vm.Settings.Accent=v);
+        Heading("Оформление","Семь тем. Ваши цвета и привычный интерфейс.");
+        var c=Card("Тема и цвет");
+        string[] names={"Чёрная","Тёмная","Белая","Зелёная","Красная","Стеклянная","Своя тема"};
+        Choice(c,"Тема",names,names[Math.Max(0,Array.IndexOf(ThemeService.Themes,vm.Settings.Theme))],v=> { vm.Settings.Theme=ThemeService.Themes[Array.IndexOf(names,v)]; });
+        string[] colors={"Мятный","Голубой","Лавандовый","Коралловый","Золотой","Бирюзовый","Оранжевый","Розовый","Лаймовый","Фиолетовый","Бордовый","Небесный","Изумрудный","Медный","Белый"};
+        string[] codes={"#45D99A","#68A8FF","#C69CFF","#FF6875","#E9C46A","#2DD4BF","#FB923C","#F472B6","#A3E635","#8B5CF6","#991B1B","#0EA5E9","#10B981","#B45309","#FFFFFF"};
+        int accentIndex=Array.FindIndex(codes,x=>ThemeService.ValidColor(x,"")==ThemeService.ValidColor(vm.Settings.Accent,""));
+        Choice(c,"Акцент",colors.Concat(new[]{"Свой цвет"}).ToArray(),accentIndex<0?"Свой цвет":colors[accentIndex],v=>{int i=Array.IndexOf(colors,v);if(i>=0)vm.Settings.Accent=codes[i];});
+        ColorButton(c,"Свой цвет акцента",()=>vm.Settings.Accent,v=>vm.Settings.Accent=v);
+        var custom=Card("Создать свою тему");
+        custom.Children.Add(Muted("Выберите фон, карточки и текст, затем примените свою тему. Подберите контрастный цвет текста. Своя тема сохраняется и доступна до следующего изменения.",new Thickness(0,0,0,8)));
+        ColorButton(custom,"Цвет фона",()=>vm.Settings.CustomBackground,v=>vm.Settings.CustomBackground=v);
+        ColorButton(custom,"Цвет карточек",()=>vm.Settings.CustomPanel,v=>vm.Settings.CustomPanel=v);
+        ColorButton(custom,"Цвет текста",()=>vm.Settings.CustomText,v=>vm.Settings.CustomText=v);
+        var themeActions=new WrapPanel();
+        themeActions.Children.Add(Button("Применить свою тему",()=>{vm.Settings.Theme="Custom";Commit(true);}));
+        themeActions.Children.Add(Button("Сбросить к значениям по умолчанию",()=>{
+            vm.Settings.CustomBackground="#141820";
+            vm.Settings.CustomPanel="#242C38";
+            vm.Settings.CustomText="#F4F5F6";
+            Commit(true);
+        }));
+        custom.Children.Add(themeActions);
         Range(c,"Непрозрачность окна",.5,1,vm.Settings.Opacity,v=>vm.Settings.Opacity=v);
         Range(c,"Масштаб интерфейса",.8,1.4,vm.Settings.UiScale,v=>vm.Settings.UiScale=v);
         Check(c,"Анимации интерфейса",vm.Settings.Animations,v=>vm.Settings.Animations=v);
@@ -36,6 +56,9 @@ public sealed partial class MainWindow
     private void CustomSound(bool on)
     {
         var c=Card(on ? "Звук включения" : "Звук выключения");
+        Range(c,on ? "Громкость включения" : "Громкость выключения",0,1,on ? vm.Settings.OnVolume : vm.Settings.OffVolume,v=> {if(on)vm.Settings.OnVolume=v;else vm.Settings.OffVolume=v;});
+        var selected=on ? vm.Settings.OnPreset : vm.Settings.OffPreset;
+        Choice(c,"Встроенный звук",new[]{"Soft","Click","Glass","Digital","Minimal"},string.IsNullOrEmpty(selected)?vm.Settings.SoundPreset:selected,v=> {if(on)vm.Settings.OnPreset=v;else vm.Settings.OffPreset=v;});
         string path=on ? vm.Settings.CustomOnSound : vm.Settings.CustomOffSound;
         c.Children.Add(Muted(string.IsNullOrEmpty(path) ? "Используется встроенный пресет" : System.IO.Path.GetFileName(path),new Thickness(0,0,0,8)));
         var row=new WrapPanel(); row.Children.Add(Button("Импорт WAV / MP3 / OGG",()=> {
@@ -44,7 +67,7 @@ public sealed partial class MainWindow
             try { var imported=vm.Sounds.Import(dialog.FileName); if(on) vm.Settings.CustomOnSound=imported; else vm.Settings.CustomOffSound=imported; Commit(true); }
             catch(Exception ex) { vm.Report(ex.Message); }
         }));
-        row.Children.Add(Button("▶ Прослушать",()=> { if(string.IsNullOrEmpty(path)) vm.Sounds.Play(on ? "on" : "off",vm.Settings); else vm.Sounds.PreviewFile(path,vm.Settings); UpdateState(); }));
+        row.Children.Add(Button("▶ Прослушать",()=> { vm.Sounds.Play(on ? "on" : "off",vm.Settings); UpdateState(); }));
         row.Children.Add(Button("Вернуть пресет",()=>{ if(on) vm.Settings.CustomOnSound=""; else vm.Settings.CustomOffSound=""; Commit(true); })); c.Children.Add(row);
     }
     private void HotkeySettings()

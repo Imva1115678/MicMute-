@@ -16,6 +16,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public AppSettings Settings { get; private set; }
     public AudioService Audio { get; } = new();
     public SoundService Sounds { get; } = new();
+    public BackgroundSounds Confirmations { get; } = new();
     private readonly SettingsService storage = new();
     public ICommand ToggleCommand { get; }
     public string Status => !Audio.Available ? "МИКРОФОН НЕДОСТУПЕН" : Audio.Muted ? "Микрофон выключен" : "Микрофон включён";
@@ -28,30 +29,30 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public MainViewModel()
     {
         Settings = storage.Load(); Error = storage.Error;
+        Confirmations.ErrorChanged+=message=>{
+            if(message.Length>0)FeedbackFailed?.Invoke(message);
+            Changed?.Invoke();
+        };
         ToggleCommand = new RelayCommand(Toggle);
-        Audio.StateChanged += AudioChanged; Audio.Refresh(Settings.DeviceId);
-        if(string.IsNullOrEmpty(Settings.DeviceId)) Settings.DeviceId = Audio.SelectedId;
+        Audio.StateChanged += AudioChanged; Audio.Refresh(Settings.FollowWindowsDefault ? "" : Settings.DeviceId);
     }
     private void AudioChanged() { Notify(nameof(Status)); Notify(nameof(StatusDetail)); Notify(nameof(StatusEnglish)); Changed?.Invoke(); }
-    public void Toggle()
+    public async void Toggle()
     {
-        if (Audio.Toggle()) {
-            // Visual confirmation is independent of output-device or custom-sound failures.
+        if(await Audio.ToggleAsync()) {
             Toggled?.Invoke(Audio.Muted);
-            Sounds.Play(Audio.Muted ? "off" : "on",Settings);
-            if (!string.IsNullOrEmpty(Sounds.Error)) FeedbackFailed?.Invoke(Sounds.Error);
-        } else FeedbackFailed?.Invoke(Audio.Error);
-        Changed?.Invoke();
+            Confirmations.Confirm(Audio.Muted,Settings);
+        } else if(Audio.Error.Length>0)FeedbackFailed?.Invoke(Audio.Error);
     }
-    public void Select(string id) { Settings.DeviceId=id; Audio.Select(id); Save(); }
+    public void Select(string id) { Settings.FollowWindowsDefault=id.Length==0; Settings.DeviceId=id; Audio.Select(id); Save(); }
     public void Save()
     {
         try { storage.Save(Settings); Error=""; } catch(Exception ex) { Error="Настройки не сохранены: " + ex.Message; }
         Changed?.Invoke();
     }
     public void Report(string error) { Error=error; Changed?.Invoke(); }
-    public void Reset() { Settings=new(); Audio.Select(""); Audio.Refresh(""); Settings.DeviceId=Audio.SelectedId; Save(); }
+    public void Reset() { Settings=new(); Audio.Refresh(""); Save(); }
     public event PropertyChangedEventHandler? PropertyChanged;
     private void Notify([CallerMemberName] string? name=null) => PropertyChanged?.Invoke(this,new(name));
-    public void Dispose() { Audio.Dispose(); Sounds.Dispose(); }
+    public void Dispose() { Audio.Dispose(); Confirmations.Dispose(); Sounds.Dispose(); }
 }

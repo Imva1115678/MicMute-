@@ -113,7 +113,15 @@ public sealed class CompanionWindow : Window
     }
     private void Present()
     {
-        hideTimer.Stop(); Configure(); Update(); Show();
+        hideTimer.Stop();
+        if(IsVisible && !previewing) {
+            // Keep the overlay in place and cancel any pending fade-out.
+            animationVersion++;
+            BeginAnimation(OpacityProperty,null);
+            Opacity=vm.Settings.VisualOpacity;
+            return;
+        }
+        Configure(); Update(); Show();
         // Reassert z-order without activation when the main window is in the tray.
         SetWindowPos(new WindowInteropHelper(this).Handle,new IntPtr(-1),0,0,0,0,0x13);
         Fade(true);

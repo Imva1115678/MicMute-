@@ -20,18 +20,41 @@ public sealed class SoundService : IDisposable
         // Navigation/settings clicks must not cut off a microphone confirmation.
         if (!state && DateTime.UtcNow < stateSoundUntil) return;
         string custom = kind == "on" ? settings.CustomOnSound : kind == "off" ? settings.CustomOffSound : "";
-        float volume = (float)(settings.Volume * (state ? 1 : settings.EffectsVolume));
+        float volume = ResolveVolume(kind,settings);
+        string preset = kind == "on" && !string.IsNullOrEmpty(settings.OnPreset) ? settings.OnPreset : kind == "off" && !string.IsNullOrEmpty(settings.OffPreset) ? settings.OffPreset : settings.SoundPreset;
         try {
             if (!string.IsNullOrEmpty(custom)) {
                 try { PlayFile(custom, volume); }
                 catch (Exception ex) {
-                    PlayFile(Generate(settings.SoundPreset, kind), volume);
+                    PlayFile(Generate(preset, kind), volume);
                     Error = "Пользовательский звук недоступен; воспроизведён пресет. " + ex.Message;
                 }
-            } else PlayFile(Generate(settings.SoundPreset, kind), volume);
+            } else PlayFile(Generate(preset, kind), volume);
             LastPlayedKind = kind;
             if (state) stateSoundUntil = DateTime.UtcNow + (reader?.TotalTime ?? TimeSpan.FromMilliseconds(300));
         } catch (Exception ex) { Error = "Звук не воспроизведён. Проверьте устройство вывода Windows: " + ex.Message; }
+    }
+    public static float ResolveVolume(string kind, AppSettings s) => (float)Math.Clamp(s.Volume * (kind == "on" ? s.OnVolume : kind == "off" ? s.OffVolume : s.EffectsVolume),0,1);
+    public void PlayMascot(bool muted, double volume)
+    {
+        try { PlayFile(PrepareMascotSound(muted),(float)Math.Clamp(volume,0,1)); } catch(Exception ex) { Error=ex.Message; }
+    }
+    public static string PrepareMascotSound(bool muted)
+    {
+        string dir=Path.Combine(SettingsService.DataDirectory,"presets");Directory.CreateDirectory(dir);
+        string path=Path.Combine(dir,muted?"pet-muffled-v1.wav":"pet-happy-v1.wav");
+        if(File.Exists(path))return path;
+        const int rate=22050;double duration=muted?.32:.36;
+        using var writer=new WaveFileWriter(path,new WaveFormat(rate,16,1));
+        for(int i=0;i<(int)(rate*duration);i++) {
+            double t=i/(double)rate,p=t/duration;
+            double envelope=Math.Sin(Math.PI*p)*Math.Sin(Math.PI*p);
+            double f=muted?155+12*Math.Sin(t*40):390+120*p;
+            double trill=.65+.35*Math.Sin(2*Math.PI*(muted?11:7)*t);
+            double tone=Math.Sin(2*Math.PI*f*t)+(muted?.08:.18)*Math.Sin(4*Math.PI*f*t);
+            writer.WriteSample((float)(tone*envelope*trill*.22));
+        }
+        return path;
     }
     public void Preview(string preset, AppSettings settings)
     {
@@ -97,4 +120,53 @@ public sealed class SoundService : IDisposable
         return path;
     }
     public void Dispose() { output?.Stop(); output?.Dispose(); output = null; reader?.Dispose(); reader = null; }
+}
+
+// Only the newest pending sound matters. The mute operations themselves are never merged.
+public sealed class BackgroundSounds : IDisposable
+{
+    private readonly SoundService player=new();
+    private Action<SoundService>? next;
+    private bool running,disposed;
+    public string Error { get; private set; }="";
+    public string LastPlayedKind=>player.LastPlayedKind;
+    public bool IsPlaying=>running || player.IsPlaying;
+    public event Action<string>? ErrorChanged;
+
+    public void Confirm(bool muted,AppSettings settings)
+    {
+        var snapshot=settings.SoundSnapshot();
+        Enqueue(sound=>sound.Play(muted?"off":"on",snapshot));
+    }
+
+    public void Mascot(bool muted,double volume)=>Enqueue(sound=>sound.PlayMascot(muted,volume));
+
+    // Queue bookkeeping runs on the WPF dispatcher. Decoding and WaveOut never run there.
+    private async void Enqueue(Action<SoundService> play)
+    {
+        if(disposed)return;
+        next=play;
+        if(running)return;
+        running=true;
+        try {
+            while(!disposed && next is { } current) {
+                next=null;
+                await System.Threading.Tasks.Task.Run(()=>current(player));
+                if(!disposed && next==null && Error!=player.Error) {
+                    Error=player.Error;
+                    ErrorChanged?.Invoke(Error);
+                }
+            }
+        } finally {
+            running=false;
+            if(disposed)player.Dispose();
+        }
+    }
+
+    public void Dispose()
+    {
+        disposed=true;
+        next=null;
+        if(!running)player.Dispose();
+    }
 }

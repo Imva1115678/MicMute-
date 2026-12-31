@@ -20,6 +20,9 @@ public sealed class HotkeyService : IDisposable
     private IntPtr hook;
     private uint currentModifiers,currentKey;
     private bool enabled,held,disposed;
+    // Only a timestamp leaves the hook: no text, key history or files.
+    public long LastTypingTick { get; private set; }
+    public bool ObserveTyping { get; set; }
     public bool Suspended { get; set; }
     public string Error { get; private set; }="";
     public HotkeyService(Window window,Action callback)
@@ -30,22 +33,24 @@ public sealed class HotkeyService : IDisposable
     {
         Error="";
         if(disposed) { Error="Служба горячих клавиш завершена.";return false; }
-        if(!enabled) { this.enabled=false;held=false;if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook);hook=IntPtr.Zero;return true; }
-        if(key<8 || key>254 || (modifiers&~15u)!=0) { Error="Выберите обычную клавишу или комбинацию.";return false; }
+        if(!enabled && !ObserveTyping) { this.enabled=false;held=false;if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook);hook=IntPtr.Zero;return true; }
+        if(enabled && (key<8 || key>254 || (modifiers&~15u)!=0)) { Error="Выберите обычную клавишу или комбинацию.";return false; }
         if(hook==IntPtr.Zero) {
             hook=SetWindowsHookEx(13,procedure,GetModuleHandle(null),0);
             if(hook==IntPtr.Zero) { Error="Не удалось включить бинд: "+new Win32Exception(Marshal.GetLastWin32Error()).Message;return false; }
         }
         if(currentKey!=key || currentModifiers!=modifiers) held=false;
-        this.enabled=true;currentKey=key;currentModifiers=modifiers;return true;
+        this.enabled=enabled;currentKey=key;currentModifiers=modifiers;return true;
     }
     private static bool Down(int key)=>(GetAsyncKeyState(key)&0x8000)!=0;
     private IntPtr Observe(int code,IntPtr message,IntPtr data)
     {
         // Never run audio/IO inside the hook: Windows imposes a strict callback timeout.
-        if(code>=0 && enabled) {
+        if(code>=0 && !disposed) {
             uint key=(uint)Marshal.ReadInt32(data);int msg=message.ToInt32();
-            if(key==currentKey) {
+            if(ObserveTyping && msg is 0x100 or 0x104 && (key is >=0x30 and <=0x5A or >=0x60 and <=0x6F or >=0xBA and <=0xE2 or 0x20 or 0x08 or 0x0D) && !Down(0x11) && !Down(0x12) && !Down(0x5B) && !Down(0x5C))
+                LastTypingTick=Environment.TickCount64;
+            if(enabled && key==currentKey) {
                 if(msg is 0x101 or 0x105) held=false;
                 else if(msg is 0x100 or 0x104) {
                     bool first=!held;held=true;
